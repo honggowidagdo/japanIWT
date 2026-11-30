@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Japanese Walking Timer (IWT 3-3)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --fast: #f97316;
+      --slow: #10b981;
+      --warmup: #38bdf8;
+      --idle: #6366f1;
+      --border: #334155;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+      transition: background-color 0.4s ease;
+    }
+
+    body.phase-fast { background-color: #271308; }
+    body.phase-slow { background-color: #06221a; }
+    body.phase-warmup, body.phase-cooldown { background-color: #091e2c; }
+
+    .container {
+      width: 100%;
+      max-width: 440px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    h1 { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.02em; }
+
+    .badge-wake {
+      font-size: 0.72rem;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge-wake.active { color: #34d399; border-color: #059669; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+    }
+
+    /* Timer Display */
+    .timer-card {
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .phase-label {
+      display: inline-block;
+      font-size: 0.85rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 5px 14px;
+      border-radius: 999px;
+      background: rgba(99, 102, 241, 0.2);
+      color: #a5b4fc;
+      margin-bottom: 8px;
+    }
+
+    body.phase-fast .phase-label { background: rgba(249, 115, 22, 0.2); color: #fdba74; }
+    body.phase-slow .phase-label { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+    body.phase-warmup .phase-label,
+    body.phase-cooldown .phase-label { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; }
+
+    .time-main {
+      font-size: 4.5rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.05;
+      margin: 6px 0;
+    }
+
+    .cue-text {
+      font-size: 0.92rem;
+      color: var(--muted);
+      min-height: 1.4em;
+      margin-bottom: 14px;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 8px;
+      background: #0f172a;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--idle);
+      transition: width 0.2s linear, background-color 0.3s;
+    }
+
+    body.phase-fast .progress-fill { background: var(--fast); }
+    body.phase-slow .progress-fill { background: var(--slow); }
+    body.phase-warmup .progress-fill,
+    body.phase-cooldown .progress-fill { background: var(--warmup); }
+
+    .meta-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    /* Controls */
+    .controls {
+      display: grid;
+      grid-template-columns: 2fr 1fr 1fr;
+      gap: 10px;
+    }
+
+    button {
+      border: none;
+      border-radius: 12px;
+      padding: 13px 10px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.1s, opacity 0.2s;
+    }
+    button:active { transform: scale(0.97); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-primary { background: #6366f1; color: white; }
+    .btn-primary.running { background: #eab308; color: #0f172a; }
+    .btn-secondary { background: #334155; color: var(--text); }
+    .btn-danger { background: #7f1d1d; color: #fecaca; }
+
+    /* Weekly Tracker */
+    .weekly-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 8px;
+    }
+    .weekly-title { font-size: 0.9rem; font-weight: 600; }
+    .weekly-val { font-size: 0.85rem; color: #34d399; font-weight: 700; }
+    .weekly-sub { font-size: 0.78rem; color: var(--muted); margin-top: 6px; }
+
+    /* Settings */
+    .settings-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 0.78rem; color: var(--muted); }
+    .field select, .field input[type="number"] {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      font-size: 0.9rem;
+    }
+
+    .toggles {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-size: 0.85rem;
+    }
+
+    .toggles label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+
+    /* Pocket Touch Lock Overlay */
+    #pocketOverlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.94);
+      z-index: 999;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      padding: 24px;
+      gap: 16px;
+    }
+    #pocketOverlay.active { display: flex; }
+    #pocketOverlay .lock-time { font-size: 3.5rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    #pocketOverlay .lock-phase { font-size: 1.1rem; font-weight: 700; color: #fdba74; text-transform: uppercase; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Japanese Walking (IWT)</h1>
+      <span id="wakeBadge" class="badge-wake">Layar: Normal</span>
+    </header>
+
+    <!-- Main Timer -->
+    <section class="card timer-card">
+      <div id="phaseLabel" class="phase-label">SIAP MULAI</div>
+      <div id="timeDisplay" class="time-main">03:00</div>
+      <div id="cueText" class="cue-text">3 mnt jalan cepat + 3 mnt jalan santai × 5 siklus</div>
+
+      <div class="progress-track">
+        <div id="progressFill" class="progress-fill"></div>
+      </div>
+
+      <div class="meta-row">
+        <span id="cycleInfo">Siklus: 0 / 5</span>
+        <span id="totalRemain">Sisa Total: 30:00</span>
+      </div>
+    </section>
+
+    <!-- Controls -->
+    <section class="controls">
+      <button id="startPauseBtn" class="btn-primary">Mulai</button>
+      <button id="skipBtn" class="btn-secondary" disabled>Lewati</button>
+      <button id="resetBtn" class="btn-danger">Reset</button>
+    </section>
+
+    <button id="pocketLockBtn" class="btn-secondary" style="width:100%; font-size:0.85rem; padding:10px;">
+      Kunci Layar Sentuh (Mode Saku)
+    </button>
+
+    <!-- Weekly Target Tracker (Target Riset Masuki dkk. >= 50-60 menit jalan cepat/minggu) -->
+    <section class="card">
+      <div class="weekly-header">
+        <span class="weekly-title">Target Jalan Cepat Mingguan</span>
+        <span id="weeklyVal" class="weekly-val">0 / 60 mnt</span>
+      </div>
+      <div class="progress-track" style="margin-bottom:0;">
+        <div id="weeklyFill" class="progress-fill" style="background:#10b981;"></div>
+      </div>
+      <div class="weekly-sub" id="weeklySub">
+        Ambang klinis optimal: ≥50 menit jalan cepat per minggu (4 sesi).
+      </div>
+    </section>
+
+    <!-- Configuration -->
+    <section class="card">
+      <div style="font-size:0.9rem; font-weight:700;">Pengaturan Protokol</div>
+      <div class="settings-grid">
+        <div class="field">
+          <label for="presetSelect">Preset Latihan</label>
+          <select id="presetSelect">
+            <option value="standard">Standar Klinis (3/3 × 5 = 30 mnt)</option>
+            <option value="beginner">Pemula (1.5/3 × 4 = 18 mnt)</option>
+            <option value="quick">Singkat (3/3 × 3 = 18 mnt)</option>
+            <option value="custom">Kustom</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="warmupSelect">Pemanasan & Pendinginan</label>
+          <select id="warmupSelect">
+            <option value="0">Tanpa (0 menit)</option>
+            <option value="180">3 menit awal & akhir</option>
+            <option value="300">5 menit awal & akhir</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="fastSecInput">Jalan Cepat (detik)</label>
+          <input type="number" id="fastSecInput" value="180" min="15" max="900" step="15" />
+        </div>
+        <div class="field">
+          <label for="slowSecInput">Jalan Santai (detik)</label>
+          <input type="number" id="slowSecInput" value="180" min="15" max="900" step="15" />
+        </div>
+        <div class="field">
+          <label for="cyclesInput">Jumlah Siklus</label>
+          <input type="number" id="cyclesInput" value="5" min="1" max="15" />
+        </div>
+        <div class="field" style="justify-content:flex-end;">
+          <button id="testAudioBtn" class="btn-secondary" style="padding:8px; font-size:0.82rem;">Tes Suara & Bip</button>
+        </div>
+      </div>
+
+      <div class="toggles">
+        <label><input type="checkbox" id="voiceToggle" checked /> Panduan Suara</label>
+        <label><input type="checkbox" id="beepToggle" checked /> Bip 3-2-1</label>
+        <label><input type="checkbox" id="vibeToggle" checked /> Getar</label>
+      </div>
+    </section>
+  </div>
+
+  <!-- Pocket Overlay -->
+  <div id="pocketOverlay">
+    <div style="font-size:0.85rem; color:#94a3b8;">MODE SAKU AKTIF (LAYAR TERKUNCI)</div>
+    <div id="lockPhase" class="lock-phase">JALAN CEPAT</div>
+    <div id="lockTime" class="lock-time">03:00</div>
+    <button id="unlockPocketBtn" class="btn-primary" style="padding:14px 28px; margin-top:12px;">
+      Ketuk 2x untuk Buka Kunci
+    </button>
+  </div>
+
+  <script>
+    // --- Audio & Speech Engine (Zero External Assets) ---
+    let audioCtx = null;
+
+    function initAudio() {
+      if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (AudioContext) audioCtx = new AudioContext();
+      }
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+    }
+
+    function playBeep(freq = 880, duration = 0.14, type = "sine") {
+      if (!document.getElementById("beepToggle").checked) return;
+      initAudio();
+      if (!audioCtx) return;
+
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.value = freq;
+
+      gain.gain.setValueAtTime(0.25, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    }
+
+    function speak(text) {
+      if (!document.getElementById("voiceToggle").checked) return;
+      if (!("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = "id-ID";
+      utter.rate = 1.05;
+      window.speechSynthesis.speak(utter);
+    }
+
+    function triggerVibrate(pattern = [200, 100, 200]) {
+      if (!document.getElementById("vibeToggle").checked) return;
+      if ("vibrate" in navigator) navigator.vibrate(pattern);
+    }
+
+    // --- Screen Wake Lock ---
+    let wakeLock = null;
+    const wakeBadge = document.getElementById("wakeBadge");
+
+    async function requestWakeLock() {
+      if (!("wakeLock" in navigator)) {
+        wakeBadge.textContent = "WakeLock: Tidak Didukung";
+        return;
+      }
+      try {
+        wakeLock = await navigator.wakeLock.request("screen");
+        wakeBadge.textContent = "Layar: Tetap Menyala";
+        wakeBadge.classList.add("active");
+        wakeLock.addEventListener("release", () => {
+          wakeBadge.textContent = "Layar: Normal";
+          wakeBadge.classList.remove("active");
+        });
+      } catch (err) {
+        wakeBadge.textContent = "Layar: Perlu HTTPS";
+      }
+    }
+
+    function releaseWakeLock() {
+      if (wakeLock) {
+        wakeLock.release();
+        wakeLock = null;
+      }
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && isRunning) {
+        requestWakeLock();
+      }
+    });
+
+    // --- Weekly LocalStorage Tracker ---
+    function getWeekKey() {
+      const now = new Date();
+      const startOfYear = new Date(now.getFullYear(), 0, 1);
+      const days = Math.floor((now - startOfYear) / 86400000);
+      const weekNum = Math.ceil((days + startOfYear.getDay() + 1) / 7);
+      return `iwt_fast_sec_${now.getFullYear()}_W${weekNum}`;
+    }
+
+    function getWeeklyFastSeconds() {
+      return parseInt(localStorage.getItem(getWeekKey()) || "0", 10);
+    }
+
+    function addWeeklyFastSeconds(sec) {
+      const updated = getWeeklyFastSeconds() + sec;
+      localStorage.setItem(getWeekKey(), String(updated));
+      renderWeeklyTracker();
+    }
+
+    function renderWeeklyTracker() {
+      const totalSec = getWeeklyFastSeconds();
+      const mins = Math.round(totalSec / 60);
+      const target = 60;
+      const pct = Math.min(100, (mins / target) * 100);
+      document.getElementById("weeklyVal").textContent = `${mins} / ${target} mnt`;
+      document.getElementById("weeklyFill").style.width = `${pct}%`;
+      document.getElementById("weeklySub").textContent =
+        mins >= 50
+          ? "Target klinis mingguan tercapai! Pertahankan konsistensi."
+          : `Kurang ${Math.max(0, 50 - mins)} menit jalan cepat lagi untuk mencapai ambang klinis 50 mnt/minggu.`;
+    }
+
+    // --- Queue & State Machine ---
+    let queue = [];
+    let currentIndex = 0;
+    let isRunning = false;
+    let isPaused = false;
+    let phaseEndTime = 0;
+    let remainingMs = 0;
+    let timerInterval = null;
+    let lastCountdownSec = -1;
+
+    const els = {
+      phaseLabel: document.getElementById("phaseLabel"),
+      timeDisplay: document.getElementById("timeDisplay"),
+      cueText: document.getElementById("cueText"),
+      progressFill: document.getElementById("progressFill"),
+      cycleInfo: document.getElementById("cycleInfo"),
+      totalRemain: document.getElementById("totalRemain"),
+      startPauseBtn: document.getElementById("startPauseBtn"),
+      skipBtn: document.getElementById("skipBtn"),
+      resetBtn: document.getElementById("resetBtn"),
+      presetSelect: document.getElementById("presetSelect"),
+      warmupSelect: document.getElementById("warmupSelect"),
+      fastSecInput: document.getElementById("fastSecInput"),
+      slowSecInput: document.getElementById("slowSecInput"),
+      cyclesInput: document.getElementById("cyclesInput"),
+      lockPhase: document.getElementById("lockPhase"),
+      lockTime: document.getElementById("lockTime")
+    };
+
+    function formatTime(totalSec) {
+      const s = Math.max(0, Math.ceil(totalSec));
+      const m = Math.floor(s / 60);
+      const rem = s % 60;
+      return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+    }
+
+    function buildQueue() {
+      const fastSec = Math.max(10, parseInt(els.fastSecInput.value, 10) || 180);
+      const slowSec = Math.max(10, parseInt(els.slowSecInput.value, 10) || 180);
+      const cycles = Math.max(1, parseInt(els.cyclesInput.value, 10) || 5);
+      const warmSec = parseInt(els.warmupSelect.value, 10) || 0;
+
+      const list = [];
+      if (warmSec > 0) {
+        list.push({
+          type: "warmup",
+          label: "PEMANASAN",
+          cue: "Jalan santai menyiapkan otot & sendi.",
+          voice: `Mulai pemanasan ${Math.round(warmSec / 60)} menit.`,
+          duration: warmSec,
+          cycle: 0,
+          totalCycles: cycles
+        });
+      }
+
+      for (let i = 1; i <= cycles; i++) {
+        list.push({
+          type: "fast",
+          label: "JALAN CEPAT",
+          cue: "Langkah panjang, siku 90°, bicara maksimal 3–5 kata.",
+          voice: `Siklus ${i}. Jalan cepat!`,
+          duration: fastSec,
+          cycle: i,
+          totalCycles: cycles
+        });
+        list.push({
+          type: "slow",
+          label: "JALAN SANTAI",
+          cue: "Turunkan tempo hingga napas kembali nyaman.",
+          voice: `Siklus ${i}. Jalan santai.`,
+          duration: slowSec,
+          cycle: i,
+          totalCycles: cycles
+        });
+      }
+
+      if (warmSec > 0) {
+        list.push({
+          type: "cooldown",
+          label: "PENDINGINAN",
+          cue: "Jalan perlahan untuk menurunkan detak jantung.",
+          voice: `Pendinginan ${Math.round(warmSec / 60)} menit.`,
+          duration: warmSec,
+          cycle: cycles,
+          totalCycles: cycles
+        });
+      }
+
+      queue = list;
+      currentIndex = 0;
+      remainingMs = queue[0].duration * 1000;
+      updateUIIdle();
+    }
+
+    function calcTotalRemainingSec(currentStepRemSec) {
+      let sum = currentStepRemSec;
+      for (let i = currentIndex + 1; i < queue.length; i++) {
+        sum += queue[i].duration;
+      }
+      return sum;
+    }
+
+    function updateUIIdle() {
+      document.body.className = "";
+      const first = queue[0];
+      els.phaseLabel.textContent = "SIAP MULAI";
+      els.timeDisplay.textContent = formatTime(first.duration);
+      els.lockTime.textContent = formatTime(first.duration);
+      els.lockPhase.textContent = "SIAP MULAI";
+      els.cueText.textContent = `${els.fastSecInput.value} dtk cepat / ${els.slowSecInput.value} dtk santai × ${first.totalCycles} siklus`;
+      els.progressFill.style.width = "0%";
+      els.cycleInfo.textContent = `Siklus: 0 / ${first.totalCycles}`;
+      els.totalRemain.textContent = `Total: ${formatTime(calcTotalRemainingSec(first.duration))}`;
+    }
+
+    function startPhase(index) {
+      if (index >= queue.length) {
+        finishSession();
+        return;
+      }
+      currentIndex = index;
+      const step = queue[currentIndex];
+      remainingMs = step.duration * 1000;
+      phaseEndTime = Date.now() + remainingMs;
+      lastCountdownSec = -1;
+
+      document.body.className = `phase-${step.type}`;
+      els.phaseLabel.textContent = step.label;
+      els.lockPhase.textContent = step.label;
+      els.cueText.textContent = step.cue;
+      els.cycleInfo.textContent = `Siklus: ${step.cycle} / ${step.totalCycles}`;
+
+      playBeep(step.type === "fast" ? 1046 : 660, 0.22);
+      triggerVibrate(step.type === "fast" ? [250, 100, 250] : [200]);
+      speak(step.voice);
+      tick();
+    }
+
+    function tick() {
+      if (!isRunning) return;
+      const now = Date.now();
+      remainingMs = phaseEndTime - now;
+      const step = queue[currentIndex];
+
+      if (remainingMs <= 0) {
+        if (step.type === "fast") {
+          addWeeklyFastSeconds(step.duration);
+        }
+        startPhase(currentIndex + 1);
+        return;
+      }
+
+      const remSec = Math.ceil(remainingMs / 1000);
+      if (remSec <= 3 && remSec >= 1 && remSec !== lastCountdownSec) {
+        lastCountdownSec = remSec;
+        playBeep(520, 0.09);
+      }
+
+      const formatted = formatTime(remSec);
+      els.timeDisplay.textContent = formatted;
+      els.lockTime.textContent = formatted;
+
+      const elapsed = step.duration * 1000 - remainingMs;
+      const pct = Math.min(100, Math.max(0, (elapsed / (step.duration * 1000)) * 100));
+      els.progressFill.style.width = `${pct}%`;
+
+      els.totalRemain.textContent = `Sisa Total: ${formatTime(calcTotalRemainingSec(remSec))}`;
+    }
+
+    function finishSession() {
+      isRunning = false;
+      isPaused = false;
+      clearInterval(timerInterval);
+      releaseWakeLock();
+
+      document.body.className = "";
+      els.phaseLabel.textContent = "SELESAI!";
+      els.lockPhase.textContent = "SELESAI!";
+      els.timeDisplay.textContent = "00:00";
+      els.lockTime.textContent = "00:00";
+      els.cueText.textContent = "Sesi Japanese Walking selesai. Kerja bagus!";
+      els.progressFill.style.width = "100%";
+      els.startPauseBtn.textContent = "Mulai Lagi";
+      els.startPauseBtn.classList.remove("running");
+      els.skipBtn.disabled = true;
+
+      playBeep(880, 0.15);
+      setTimeout(() => playBeep(1174, 0.3), 180);
+      triggerVibrate([300, 100, 300, 100, 400]);
+      speak("Latihan selesai. Kerja bagus!");
+    }
+
+    // --- Event Listeners ---
+    els.startPauseBtn.addEventListener("click", () => {
+      initAudio();
+
+      if (!isRunning && !isPaused) {
+        buildQueue();
+        isRunning = true;
+        els.startPauseBtn.textContent = "Jeda";
+        els.startPauseBtn.classList.add("running");
+        els.skipBtn.disabled = false;
+        requestWakeLock();
+        startPhase(0);
+        timerInterval = setInterval(tick, 200);
+      } else if (isRunning) {
+        isRunning = false;
+        isPaused = true;
+        clearInterval(timerInterval);
+        releaseWakeLock();
+        els.startPauseBtn.textContent = "Lanjut";
+        els.startPauseBtn.classList.remove("running");
+        els.phaseLabel.textContent += " (JEDA)";
+      } else if (isPaused) {
+        isRunning = true;
+        isPaused = false;
+        phaseEndTime = Date.now() + remainingMs;
+        els.startPauseBtn.textContent = "Jeda";
+        els.startPauseBtn.classList.add("running");
+        els.phaseLabel.textContent = queue[currentIndex].label;
+        requestWakeLock();
+        timerInterval = setInterval(tick, 200);
+      }
+    });
+
+    els.skipBtn.addEventListener("click", () => {
+      if (!isRunning && !isPaused) return;
+      if (isPaused) {
+        isRunning = true;
+        isPaused = false;
+        els.startPauseBtn.textContent = "Jeda";
+        els.startPauseBtn.classList.add("running");
+        requestWakeLock();
+        timerInterval = setInterval(tick, 200);
+      }
+      startPhase(currentIndex + 1);
+    });
+
+    els.resetBtn.addEventListener("click", () => {
+      isRunning = false;
+      isPaused = false;
+      clearInterval(timerInterval);
+      releaseWakeLock();
+      els.startPauseBtn.textContent = "Mulai";
+      els.startPauseBtn.classList.remove("running");
+      els.skipBtn.disabled = true;
+      buildQueue();
+    });
+
+    els.presetSelect.addEventListener("change", (e) => {
+      const val = e.target.value;
+      if (val === "standard") {
+        els.fastSecInput.value = 180;
+        els.slowSecInput.value = 180;
+        els.cyclesInput.value = 5;
+      } else if (val === "beginner") {
+        els.fastSecInput.value = 90;
+        els.slowSecInput.value = 180;
+        els.cyclesInput.value = 4;
+      } else if (val === "quick") {
+        els.fastSecInput.value = 180;
+        els.slowSecInput.value = 180;
+        els.cyclesInput.value = 3;
+      }
+      if (!isRunning && !isPaused) buildQueue();
+    });
+
+    [els.warmupSelect, els.fastSecInput, els.slowSecInput, els.cyclesInput].forEach((input) => {
+      input.addEventListener("change", () => {
+        if (input !== els.warmupSelect) els.presetSelect.value = "custom";
+        if (!isRunning && !isPaused) buildQueue();
+      });
+    });
+
+    document.getElementById("testAudioBtn").addEventListener("click", () => {
+      initAudio();
+      playBeep(980, 0.2);
+      triggerVibrate([150, 80, 150]);
+      speak("Tes panduan suara Japanese Walking.");
+    });
+
+    // Pocket Lock Controls
+    const pocketOverlay = document.getElementById("pocketOverlay");
+    document.getElementById("pocketLockBtn").addEventListener("click", () => {
+      pocketOverlay.classList.add("active");
+    });
+
+    let lastTap = 0;
+    document.getElementById("unlockPocketBtn").addEventListener("click", () => {
+      const now = Date.now();
+      if (now - lastTap < 450) {
+        pocketOverlay.classList.remove("active");
+      }
+      lastTap = now;
+    });
+
+    // Init
+    renderWeeklyTracker();
+    buildQueue();
+  </script>
+</body>
+</html>
